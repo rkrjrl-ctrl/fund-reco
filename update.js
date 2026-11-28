@@ -222,7 +222,11 @@ async function main() {
   const NAVH = {};
   for (const i of ITEMS) if (i.과거FunETF코드 && okIds.includes(i.코드)) NAVH[i.코드] = await histNav(i.코드, i.과거FunETF코드);
   const NAVF = {};
-  for (const f of FUNETF) { try { NAVF[f.key] = await funetfNav(f); } catch (e) { log('WARN funetf ' + f.key + ' ' + e.message); } }
+  // 협회 조회가 막히면(2026-11-27 전산 점검 등) 저장해 둔 기준가로 이어 간다: 두 펀드 때문에 갱신 전체가 멈추지 않게
+  for (const f of FUNETF) { try { NAVF[f.key] = await funetfNav(f); } catch (e) {
+    const saved = readJson(FNAVF, {})[f.fundCd];
+    if (saved && saved.length) { NAVF[f.key] = saved; log('WARN funetf ' + f.key + ' ' + e.message + ', 저장값(~' + saved[saved.length - 1][0] + ') 사용'); }
+    else log('WARN funetf ' + f.key + ' ' + e.message); } }
   let ML = null;
   try { ML = await require('./metlife.js')({ cacheFile: path.join(ROOT, 'metlife-cache.json'), log, retry, sleep, today: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, '') }); }
   catch (e) { log('WARN 메트라이프 ' + e.message); ML = loadMlCache(); if (!ML) throw e; log('WARN 메트라이프 캐시로 진행'); }
