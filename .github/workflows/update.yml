@@ -8,6 +8,7 @@ on:
     paths: [lineup.json, tpl.html, update.js, funetf-nav.json, metlife.js, pension.js, pension.json, lawwatch.js, lawwatch.json, tdf-notes.json, metlife-notes.json, tdf-lookthrough.json]
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: update
   cancel-in-progress: false
@@ -17,13 +18,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      # 12/1: 정시에는 cron-job.org 가 깨운다(08:30·19:30). 늦게 도는 깃허브 예약은 안전망이라, 10시간 안에 깨워진 것이 성공했으면 건너뛴다
+      - id: late
+        if: github.event_name == 'schedule'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          n=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow update.yml --event workflow_dispatch --limit 10 --json conclusion,createdAt -q '[.[]|select(.conclusion=="success" and ((now-(.createdAt|fromdateiso8601))<36000))]|length')
+          echo "10시간 안 성공 $n"; [ "${n:-0}" -gt 0 ] && echo "skip=1" >> "$GITHUB_OUTPUT" || true
       - uses: actions/checkout@v5
+        if: steps.late.outputs.skip != '1'
       - run: node update.js
+        if: steps.late.outputs.skip != '1'
         env:
           OUT_DIR: docs
           OUT_NAME: index.html
           LAW_OC: ${{ secrets.LAW_OC }}  # 법제처 OPEN API 키(도메인 rkrjrl-ctrl.github.io 등록)
-      - run: |
+      - if: steps.late.outputs.skip != '1'
+        run: |
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git add docs holdings.json history.json funetf-nav.json metlife-cache.json tdfinfo.json pension.json lawwatch.json navstore.json
