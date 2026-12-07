@@ -5,7 +5,7 @@ on:
     - cron: '30 10 * * *'   # 19:30 KST
   workflow_dispatch:
   push:
-    paths: [lineup.json, tpl.html, update.js, funetf-nav.json, metlife.js, pension.js, pension.json, lawwatch.js, lawwatch.json, tdf-notes.json, metlife-notes.json, tdf-lookthrough.json]
+    paths: [lineup.json, tpl.html, update.js, kofia.js, kofia-map.json, funetf-nav.json, metlife.js, pension.js, pension.json, lawwatch.js, lawwatch.json, tdf-notes.json, metlife-notes.json, tdf-lookthrough.json]
 permissions:
   contents: write
   actions: read
@@ -18,13 +18,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      # 12/1: 정시에는 cron-job.org 가 깨운다(08:30·19:30). 늦게 도는 깃허브 예약은 안전망이라, 10시간 안에 깨워진 것이 성공했으면 건너뛴다
+      # 12/7: 금융투자협회가 깃허브 서버를 막아 펀드 갱신은 이 PC(local_update.ps1, 08:40·19:40)가 하고 「data update (PC)」로 올린다.
+      # 여기는 안전망: 10시간 안에 PC 커밋이 있으면 건너뛴다(cron-job.org가 08:30·19:30에 깨우는 workflow_dispatch도 포함).
+      # push로 깨워졌는데 그 커밋이 자료 갱신(data update...)이면 건너뛴다. 12/1의 「10시간 안에 깨워진 것이 성공했으면 예약은 건너뜀」도 그대로 둔다.
       - id: late
-        if: github.event_name == 'schedule'
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env: { GH_TOKEN: "${{ github.token }}", EV: "${{ github.event_name }}", MSG: "${{ github.event.head_commit.message }}" }
         run: |
-          n=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow update.yml --event workflow_dispatch --limit 10 --json conclusion,createdAt -q '[.[]|select(.conclusion=="success" and ((now-(.createdAt|fromdateiso8601))<36000))]|length')
-          echo "10시간 안 성공 $n"; [ "${n:-0}" -gt 0 ] && echo "skip=1" >> "$GITHUB_OUTPUT" || true
+          if [ "$EV" = push ]; then case "$MSG" in "data update"*) echo "자료 커밋 push라 건너뜀"; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0;; esac; fi
+          since=$(date -u -d '10 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          pc=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=main&since=$since&per_page=100" -q '[.[]|select(.commit.message|startswith("data update (PC)"))]|length')
+          echo "10시간 안 PC 커밋 $pc"; if [ "${pc:-0}" -gt 0 ]; then echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EV" = schedule ]; then
+            n=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow update.yml --event workflow_dispatch --limit 10 --json conclusion,createdAt -q '[.[]|select(.conclusion=="success" and ((now-(.createdAt|fromdateiso8601))<36000))]|length')
+            echo "10시간 안 성공 $n"; [ "${n:-0}" -gt 0 ] && echo "skip=1" >> "$GITHUB_OUTPUT" || true
+          fi
       - uses: actions/checkout@v5
         if: steps.late.outputs.skip != '1'
       - run: node update.js
@@ -37,5 +44,5 @@ jobs:
         run: |
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
-          git add docs holdings.json history.json funetf-nav.json metlife-cache.json tdfinfo.json pension.json lawwatch.json navstore.json
+          git add docs holdings.json history.json funetf-nav.json metlife-cache.json tdfinfo.json pension.json lawwatch.json navstore.json kofia-map.json
           git diff --cached --quiet || { git commit -m "data update"; for i in 1 2 3 4; do git push && break; sleep 20; git pull --rebase -X theirs -q || { git rebase --abort; git fetch -q; git reset -q --soft origin/main; git commit -q -m "data update"; }; done; }

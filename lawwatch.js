@@ -27,6 +27,8 @@ async function scan(seen) {
 }
 module.exports = async ({ file, log }) => {
   const cur = JSON.parse(fs.readFileSync(file, 'utf8'));
+  // 법제처 키(LAW_OC)는 깃허브 비밀값에만 있다. 이 PC(local_update.cmd)에서는 키가 없으니 조회하지 않고 지난번 결과를 쓴다
+  if (!process.env.LAW_OC) { log('법 개정 확인: LAW_OC 키가 없어 건너뛰고 지난번 결과(' + cur.checked + ') 사용'); return { checked: cur.checked, pend: cur.pend }; }
   try {
     const s = await scan(cur.seen);
     cur.seen = cur.seen.filter(k => s.all.includes(k)); // 지나간 본은 지운다
